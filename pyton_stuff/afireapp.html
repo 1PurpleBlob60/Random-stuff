@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pixel Art Fire</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  body {
+    background-color: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+  }
+  canvas {
+    width: 100vw;
+    height: 100vh;
+    object-fit: contain;
+    /* Crisp pixel-art edges without blur */
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+</style>
+</head>
+<body>
+<canvas id="fire"></canvas>
+
+<script>
+// 16-bit pixel-art resolution: detailed flames, distinct crisp pixels
+const WIDTH = 160;
+const HEIGHT = 90;
+const FPS = 24; // Classic crisp animation frame rate
+
+const canvas = document.getElementById("fire");
+const ctx = canvas.getContext("2d");
+canvas.width = WIDTH;
+canvas.height = HEIGHT;
+
+const imgData = ctx.createImageData(WIDTH, HEIGHT);
+const pixels = imgData.data;
+
+// Fast value noise generator for organic flame shapes
+const PERM = new Uint8Array(512);
+const GRAD = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  PERM[i] = i;
+  GRAD[i] = Math.random() * 2 - 1;
+}
+for (let i = 255; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [PERM[i], PERM[j]] = [PERM[j], PERM[i]];
+}
+for (let i = 0; i < 256; i++) PERM[i + 256] = PERM[i];
+
+function fade(t) {
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+function lerp(a, b, t) {
+  return a + t * (b - a);
+}
+
+function noise2D(x, y) {
+  const X = Math.floor(x) & 255;
+  const Y = Math.floor(y) & 255;
+  const xf = x - Math.floor(x);
+  const yf = y - Math.floor(y);
+  const u = fade(xf);
+  const v = fade(yf);
+
+  const aa = GRAD[PERM[PERM[X] + Y]];
+  const ab = GRAD[PERM[PERM[X] + Y + 1]];
+  const ba = GRAD[PERM[PERM[X + 1] + Y]];
+  const bb = GRAD[PERM[PERM[X + 1] + Y + 1]];
+
+  return lerp(lerp(aa, ba, u), lerp(ab, bb, u), v);
+}
+
+function turbulence(x, y) {
+  let val = 0;
+  let amp = 0.55;
+  let freq = 1.0;
+  for (let i = 0; i < 4; i++) {
+    val += amp * noise2D(x * freq, y * freq);
+    freq *= 2.1;
+    amp *= 0.48;
+  }
+  return val;
+}
+
+// Stepped 16-bit pixel-art palette (discrete color bands instead of smooth blur)
+const PIXEL_PALETTE = [
+  [0,   0,   0],   // 0: Black background
+  [130, 12,  12],  // 1: Dark crimson outer tips
+  [215, 30,  10],  // 2: Bright red
+  [255, 95,  0],   // 3: Vivid red-orange
+  [255, 155, 0],   // 4: Warm orange
+  [255, 210, 25],  // 5: Golden yellow
+  [255, 245, 140], // 6: Bright yellow core
+  [255, 255, 225]  // 7: Hot white-yellow center
+];
+
+function heatToPixelArtRGB(h) {
+  if (h <= 0.06) return PIXEL_PALETTE[0];
+  // Map heat (0.06 -> 1.0) into discrete palette steps
+  const norm = Math.min(0.999, (h - 0.06) / 0.94);
+  const idx = 1 + Math.floor(norm * (PIXEL_PALETTE.length - 1));
+  return PIXEL_PALETTE[idx];
+}
+
+let time = 0;
+
+function renderFrame() {
+  time += 0.055;
+
+  for (let y = 0; y < HEIGHT; y++) {
+    const ny = 1.0 - (y / HEIGHT);
+    const sway = Math.sin(time * 0.7 + ny * 2.5) * 0.16 * (ny * ny);
+
+    for (let x = 0; x < WIDTH; x++) {
+      const nx = (x / WIDTH) - 0.5 + sway;
+      const edgeFalloff = 1.0 - Math.pow(Math.abs(nx * 1.45), 2.4);
+
+      // Subtracting time makes the flames rise upward
+      const turb = turbulence(nx * 6.5, ny * 3.8 - time * 1.6);
+      const detail = turbulence(nx * 14.0 + 11.3, ny * 8.0 - time * 2.7) * 0.35;
+
+      let heat = (1.08 - ny * 1.18) * edgeFalloff + (turb + detail) * (0.45 + ny * 0.45);
+      heat = Math.max(0, Math.min(1, heat));
+
+      const [r, g, b] = heatToPixelArtRGB(heat);
+      const p = (y * WIDTH + x) * 4;
+      pixels[p]     = r;
+      pixels[p + 1] = g;
+      pixels[p + 2] = b;
+      pixels[p + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
+let lastTime = 0;
+function loop(timestamp) {
+  if (timestamp - lastTime >= 1000 / FPS) {
+    lastTime = timestamp;
+    renderFrame();
+  }
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
